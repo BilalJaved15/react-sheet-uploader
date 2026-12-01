@@ -4,6 +4,8 @@ import type { CustomFileParser, Field, Settings } from '../../types';
 import { Button } from '../components/Button';
 import { DownloadIcon, TableIcon, UploadIcon } from '../components/Icons';
 import { downloadTemplate } from '../../core/template';
+import { formatMessage } from '../../i18n';
+import { useTranslations } from '../../i18n/context';
 
 interface UploadStepProps {
   settings: Settings;
@@ -22,6 +24,7 @@ export function UploadStep({
   onManualEntry,
   onError,
 }: UploadStepProps) {
+  const t = useTranslations();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -39,15 +42,16 @@ export function UploadStep({
       const extension = fileExtension(file.name);
       if (extension !== '' && !accepted.includes(extension)) {
         onError(
-          `.${extension} files are not supported. Choose one of: ${accepted
-            .map((e) => `.${e}`)
-            .join(', ')}.`,
+          formatMessage(t.upload.unsupportedExtension, {
+            extension,
+            accepted: accepted.map((e) => `.${e}`).join(t.common.listSeparator),
+          }),
         );
         return;
       }
       onFile(file);
     },
-    [accepted, onError, onFile],
+    [accepted, onError, onFile, t],
   );
 
   const templateName = settings.templateDownloadFilename;
@@ -64,7 +68,7 @@ export function UploadStep({
         className={`rsu-dropzone${dragging ? ' rsu-dropzone--active' : ''}`}
         role="button"
         tabIndex={0}
-        aria-label="Choose a file to upload"
+        aria-label={t.upload.dropzoneAriaLabel}
         onClick={() => inputRef.current?.click()}
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
@@ -84,7 +88,7 @@ export function UploadStep({
         }}
       >
         <UploadIcon size={30} className="rsu-dropzone-icon" />
-        <span className="rsu-dropzone-title">Drop a file here, or click to browse</span>
+        <span className="rsu-dropzone-title">{t.upload.dropzoneTitle}</span>
         <span className="rsu-dropzone-hint">
           {accepted.map((extension) => `.${extension}`).join(', ')}
         </span>
@@ -116,7 +120,7 @@ export function UploadStep({
             }}
           >
             <DownloadIcon size={14} />
-            Download template
+            {t.upload.downloadTemplate}
           </Button>
         </div>
       )}
@@ -124,12 +128,12 @@ export function UploadStep({
       {!settings.manualInputDisabled && (
         <>
           <div className="rsu-or" role="separator">
-            <span>or</span>
+            <span>{t.upload.or}</span>
           </div>
           <div className="rsu-upload-actions">
             <Button variant="secondary" onClick={onManualEntry}>
               <TableIcon size={15} />
-              Enter your data by hand
+              {t.upload.manualEntry}
             </Button>
           </div>
         </>

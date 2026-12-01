@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import type { NormalizedField } from '../../core/fieldTypes';
 import { LOW_CONFIDENCE_SCORE, type ColumnMapping, type SourceColumn } from '../../core/matching';
+import { formatMessage, formatPlural } from '../../i18n';
+import { useTranslations } from '../../i18n/context';
 import type { AiMatchState } from '../../state/useUploader';
 import type { Field, MatchingStepSettings } from '../../types';
 
@@ -30,6 +32,7 @@ export function MatchStep({
   onAddCustomField,
   onConfirmAll,
 }: MatchStepProps) {
+  const t = useTranslations();
   const mappingByColumn = useMemo(
     () => new Map(mappings.map((mapping) => [mapping.columnIndex, mapping])),
     [mappings],
@@ -49,8 +52,12 @@ export function MatchStep({
   const update = (columnIndex: number, value: string) => {
     if (value === CUSTOM_VALUE) {
       const column = columns[columnIndex];
-      const label = column?.header?.trim() || `Column ${columnIndex + 1}`;
-      const key = uniqueKey(label, fields);
+      const header = column?.header?.trim();
+      const label =
+        header || formatMessage(t.match.untitledColumn, { number: columnIndex + 1 });
+      // The key is derived from the English placeholder for untitled columns,
+      // so result keys do not depend on the UI language.
+      const key = uniqueKey(header || `Column ${columnIndex + 1}`, fields);
       onAddCustomField({ label, key });
       onChange(
         mappings.map((mapping) =>
@@ -81,14 +88,12 @@ export function MatchStep({
     <>
       {settings.helpText && <div className="rsu-help">{settings.helpText}</div>}
 
-      <h3 className="rsu-section-title">Match your columns</h3>
-      <p className="rsu-section-hint">
-        We matched what we could. Check the rest, and ignore anything you do not need.
-      </p>
+      <h3 className="rsu-section-title">{t.match.title}</h3>
+      <p className="rsu-section-hint">{t.match.hint}</p>
 
       {aiMatch.status === 'running' && (
         <div className="rsu-match-banner rsu-match-banner--busy" role="status">
-          <span className="rsu-match-banner-text">Checking these matches with AI…</span>
+          <span className="rsu-match-banner-text">{t.match.aiChecking}</span>
         </div>
       )}
 
@@ -96,21 +101,21 @@ export function MatchStep({
         <div className="rsu-match-banner" role="status">
           <span className="rsu-match-banner-text">
             {aiChanged > 0
-              ? `AI refined ${aiChanged} of ${unreviewed} suggested ${plural(unreviewed, 'match', 'matches')}. Review below.`
-              : `${unreviewed} suggested ${plural(unreviewed, 'match', 'matches')} — review below.`}
+              ? formatPlural(t.match.aiRefined, unreviewed, { changed: aiChanged })
+              : formatPlural(t.match.suggestedCount, unreviewed)}
           </span>
           <button type="button" className="rsu-match-banner-action" onClick={onConfirmAll}>
-            Confirm all
+            {t.match.confirmAll}
           </button>
         </div>
       )}
 
       <div className="rsu-match-list">
         <div className="rsu-match-head">
-          <span>Your column</span>
+          <span>{t.match.columnHeading}</span>
           <span />
-          <span>Imports as</span>
-          <span style={{ textAlign: 'right' }}>Status</span>
+          <span>{t.match.importsAsHeading}</span>
+          <span style={{ textAlign: 'right' }}>{t.match.statusHeading}</span>
         </div>
 
         {columns.map((column) => {
@@ -131,13 +136,13 @@ export function MatchStep({
               <div className="rsu-match-source">
                 <div className="rsu-match-header-name" title={column.header}>
                   {column.header.trim() === '' ? (
-                    <em>Column {column.index + 1}</em>
+                    <em>{formatMessage(t.match.untitledColumn, { number: column.index + 1 })}</em>
                   ) : (
                     column.header
                   )}
                 </div>
                 <div className="rsu-match-samples" title={column.samples.join(', ')}>
-                  {column.samples.length > 0 ? column.samples.join(', ') : 'No sample data'}
+                  {column.samples.length > 0 ? column.samples.join(', ') : t.match.noSampleData}
                 </div>
                 {reason && status === 'suggested' && (
                   <div className="rsu-match-reason" title={reason}>
@@ -153,13 +158,15 @@ export function MatchStep({
               <select
                 className={`rsu-select${value === IGNORE_VALUE ? ' rsu-select--unmatched' : ''}`}
                 value={value}
-                aria-label={`Map column ${column.header || column.index + 1}`}
+                aria-label={formatMessage(t.match.selectAriaLabel, {
+                  column: column.header || column.index + 1,
+                })}
                 onChange={(event) => update(column.index, event.target.value)}
               >
                 {allowCustomFields && settings.suggestCustomFirst && (
-                  <option value={CUSTOM_VALUE}>+ Add as a new field</option>
+                  <option value={CUSTOM_VALUE}>{t.match.addAsNewField}</option>
                 )}
-                <option value={IGNORE_VALUE}>Do not import</option>
+                <option value={IGNORE_VALUE}>{t.match.doNotImport}</option>
                 {selectable.map((field) => {
                   const takenElsewhere =
                     (claimed.get(field.key) ?? 0) > 0 &&
@@ -169,13 +176,13 @@ export function MatchStep({
                   return (
                     <option key={field.key} value={field.key} disabled={takenElsewhere}>
                       {field.label}
-                      {field.requireMapping ? ' (required)' : ''}
-                      {takenElsewhere ? ' — already matched' : ''}
+                      {field.requireMapping ? t.match.requiredSuffix : ''}
+                      {takenElsewhere ? t.match.alreadyMatchedSuffix : ''}
                     </option>
                   );
                 })}
                 {allowCustomFields && !settings.suggestCustomFirst && (
-                  <option value={CUSTOM_VALUE}>+ Add as a new field</option>
+                  <option value={CUSTOM_VALUE}>{t.match.addAsNewField}</option>
                 )}
               </select>
 
@@ -186,11 +193,11 @@ export function MatchStep({
               >
                 {status === 'suggested'
                   ? lowConfidence
-                    ? 'Check this'
-                    : 'Suggested'
+                    ? t.match.statusCheck
+                    : t.match.statusSuggested
                   : status === 'manual'
-                    ? 'Confirmed'
-                    : 'Not imported'}
+                    ? t.match.statusConfirmed
+                    : t.match.statusIgnored}
               </div>
             </div>
           );
@@ -198,10 +205,6 @@ export function MatchStep({
       </div>
     </>
   );
-}
-
-function plural(count: number, one: string, many: string): string {
-  return count === 1 ? one : many;
 }
 
 /** Derives a result key from a label, avoiding collisions with the schema. */

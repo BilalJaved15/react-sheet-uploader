@@ -8,6 +8,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { EXPORT_FORMATS, type ExportFormat } from '../../core/export';
+import { formatMessage, formatPlural } from '../../i18n';
+import { useTranslations } from '../../i18n/context';
 import { ChevronDownIcon, DownloadIcon } from './Icons';
 
 const FORMATS: ExportFormat[] = ['csv', 'tsv', 'json'];
@@ -21,6 +23,7 @@ interface ExportMenuProps {
 }
 
 export function ExportMenu({ rowCount, selectionOnly, onExport }: ExportMenuProps) {
+  const t = useTranslations();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -42,9 +45,11 @@ export function ExportMenu({ rowCount, selectionOnly, onExport }: ExportMenuProp
     };
   }, [open]);
 
-  const scope = selectionOnly
-    ? `${rowCount.toLocaleString()} selected row${rowCount === 1 ? '' : 's'}`
-    : `${rowCount.toLocaleString()} row${rowCount === 1 ? '' : 's'}`;
+  const scope = formatPlural(
+    selectionOnly ? t.export.selectedRows : t.export.rows,
+    rowCount,
+    { count: rowCount.toLocaleString() },
+  );
 
   return (
     // `data-rsu-escape` tells the modal that Escape belongs to the open menu
@@ -54,21 +59,21 @@ export function ExportMenu({ rowCount, selectionOnly, onExport }: ExportMenuProp
         <button
           type="button"
           className="rsu-btn rsu-btn--tertiary rsu-export-main"
-          title={`Download ${scope} as a CSV file`}
+          title={formatMessage(t.export.downloadCsvTitle, { scope })}
           onClick={() => {
             setOpen(false);
             onExport('csv');
           }}
         >
           <DownloadIcon size={14} />
-          Export
+          {t.export.button}
         </button>
         <button
           type="button"
           className="rsu-btn rsu-btn--tertiary rsu-export-toggle"
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-label="Choose an export format"
+          aria-label={t.export.chooseFormat}
           onClick={() => setOpen((previous) => !previous)}
         >
           <ChevronDownIcon size={13} />
@@ -77,7 +82,9 @@ export function ExportMenu({ rowCount, selectionOnly, onExport }: ExportMenuProp
 
       {open && (
         <div className="rsu-export-menu" role="menu">
-          <div className="rsu-export-menu-head">Export {scope}</div>
+          <div className="rsu-export-menu-head">
+            {formatMessage(t.export.menuHeading, { scope })}
+          </div>
           {FORMATS.map((format) => (
             <button
               key={format}

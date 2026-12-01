@@ -6,6 +6,7 @@
  * where the data came from. Header detection happens later, in the header step.
  */
 
+import { defaultTranslations, formatMessage, type MessageParams, type Translations } from '../i18n';
 import type { CustomFileParser, Settings } from '../types';
 import { parseDelimited } from './delimited';
 import { parseJsonFile } from './json';
@@ -21,8 +22,26 @@ export interface ParsedFile {
   sheets: ParsedSheet[];
 }
 
+/** Identifies a parse failure so the UI can show it in the active language. */
+export type FileParseErrorCode = keyof Translations['errors'];
+
 export class FileParseError extends Error {
   override name = 'FileParseError';
+  /** Which message this is, when it came from the package itself. */
+  readonly code?: FileParseErrorCode;
+  /** Values for the message's placeholders. */
+  readonly params?: MessageParams;
+
+  constructor(message: string, code?: FileParseErrorCode, params?: MessageParams) {
+    super(message);
+    if (code !== undefined) this.code = code;
+    if (params !== undefined) this.params = params;
+  }
+
+  /** Builds an error whose `message` is the English text for `code`. */
+  static of(code: FileParseErrorCode, params: MessageParams = {}): FileParseError {
+    return new FileParseError(formatMessage(defaultTranslations.errors[code], params), code, params);
+  }
 }
 
 const DELIMITED_EXTENSIONS = new Set(['csv', 'tsv', 'txt', 'psv']);
@@ -79,7 +98,7 @@ async function readAsArrayBuffer(file: File): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as ArrayBuffer);
-    reader.onerror = () => reject(new FileParseError(`Could not read ${file.name}`));
+    reader.onerror = () => reject(FileParseError.of('readFailed', { filename: file.name }));
     reader.readAsArrayBuffer(file);
   });
 }
@@ -103,9 +122,11 @@ export async function parseFile(file: File, options: ParseFileOptions = {}): Pro
   const maxFileSize = settings.maxFileSize ?? 1024 * 1024 * 1024;
 
   if (file.size > maxFileSize) {
-    throw new FileParseError(
-      `${file.name} is ${formatBytes(file.size)}, which exceeds the ${formatBytes(maxFileSize)} limit.`,
-    );
+    throw FileParseError.of('fileTooLarge', {
+      filename: file.name,
+      size: formatBytes(file.size),
+      limit: formatBytes(maxFileSize),
+    });
   }
 
   const extension = fileExtension(file.name);
@@ -118,7 +139,7 @@ export async function parseFile(file: File, options: ParseFileOptions = {}): Pro
     const buffer = await readAsArrayBuffer(file);
     const rows = await custom.parseFile(buffer, file.name);
     if (!Array.isArray(rows) || rows.length === 0) {
-      throw new FileParseError(`The custom parser for .${extension} returned no rows.`);
+      throw FileParseError.of('customParserEmpty', { extension });
     }
     return {
       filename: file.name,
@@ -134,10 +155,7 @@ export async function parseFile(file: File, options: ParseFileOptions = {}): Pro
   if (EXCEL_EXTENSIONS.has(extension) || LEGACY_EXCEL_EXTENSIONS.has(extension)) {
     const buffer = await readAsArrayBuffer(file);
     if (isLegacyExcel(buffer)) {
-      throw new FileParseError(
-        `${file.name} is in the legacy Excel (.xls) format, which this uploader cannot read. ` +
-          'Re-save it as .xlsx or .csv, or supply a custom parser via the `fileParsers` prop.',
-      );
+      throw FileParseError.of('legacyExcel', { filename: file.name });
     }
     const { parseWorkbook } = await import('./excel');
     return { filename: file.name, sheets: await parseWorkbook(buffer) };
@@ -149,9 +167,7 @@ export async function parseFile(file: File, options: ParseFileOptions = {}): Pro
     return { filename: file.name, sheets: [{ name: file.name, rows }] };
   }
 
-  throw new FileParseError(
-    `.${extension} files are not supported. Upload a CSV, TSV, XLSX or JSON file instead.`,
-  );
+  throw FileParseError.of('unsupportedFormat', { extension });
 }
 
 function toStringRow(row: unknown): string[] {

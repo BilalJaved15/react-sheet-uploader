@@ -1,3 +1,5 @@
+import { formatMessage, formatPlural } from '../../i18n';
+import { useTranslations } from '../../i18n/context';
 import type { ValueMappingGroup } from '../../state/useUploader';
 import type { MatchValuesStepSettings } from '../../types';
 
@@ -12,6 +14,7 @@ interface MatchValuesStepProps {
 }
 
 export function MatchValuesStep({ groups, mappings, settings, onChange }: MatchValuesStepProps) {
+  const t = useTranslations();
   const update = (fieldKey: string, sourceValue: string, choice: string) => {
     onChange({
       ...mappings,
@@ -26,18 +29,15 @@ export function MatchValuesStep({ groups, mappings, settings, onChange }: MatchV
     <>
       {settings.helpText && <div className="rsu-help">{settings.helpText}</div>}
 
-      <h3 className="rsu-section-title">Match your values</h3>
-      <p className="rsu-section-hint">
-        These values do not match any option in your schema. Pick what each should become, or
-        clear it.
-      </p>
+      <h3 className="rsu-section-title">{t.matchValues.title}</h3>
+      <p className="rsu-section-hint">{t.matchValues.hint}</p>
 
       {groups.map((group) => (
         <div key={group.field.key} className="rsu-values-group">
           <h4 className="rsu-values-group-title">
             {group.field.label}
             <span className="rsu-values-group-count">
-              {group.values.length} unmatched value{group.values.length === 1 ? '' : 's'}
+              {formatPlural(t.matchValues.unmatchedValues, group.values.length)}
             </span>
           </h4>
 
@@ -52,7 +52,7 @@ export function MatchValuesStep({ groups, mappings, settings, onChange }: MatchV
                     {entry.value}
                   </span>
                   <span className="rsu-values-count">
-                    {entry.count} row{entry.count === 1 ? '' : 's'}
+                    {formatPlural(t.matchValues.rows, entry.count)}
                   </span>
                 </div>
 
@@ -63,10 +63,13 @@ export function MatchValuesStep({ groups, mappings, settings, onChange }: MatchV
                 <select
                   className={`rsu-select${value === SKIP_VALUE ? ' rsu-select--unmatched' : ''}`}
                   value={value}
-                  aria-label={`Map the value ${entry.value} for ${group.field.label}`}
+                  aria-label={formatMessage(t.matchValues.selectAriaLabel, {
+                    value: entry.value,
+                    field: group.field.label,
+                  })}
                   onChange={(event) => update(group.field.key, entry.value, event.target.value)}
                 >
-                  <option value={SKIP_VALUE}>Leave empty</option>
+                  <option value={SKIP_VALUE}>{t.matchValues.leaveEmpty}</option>
                   {group.field.selectOptions.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}

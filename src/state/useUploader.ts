@@ -8,7 +8,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { normalizeField, type NormalizedField } from '../core/fieldTypes';
+import {
+  normalizeField,
+  validationMessagesFrom,
+  type NormalizedField,
+} from '../core/fieldTypes';
 import { applyAiSuggestions, buildMatchInput } from '../core/aiMatch';
 import {
   autoMatchColumns,
@@ -28,6 +32,7 @@ import {
 } from '../core/pipeline';
 import { buildResults, canSubmit } from '../core/results';
 import { validateRecords } from '../core/validators';
+import { defaultTranslations, formatMessage, type Translations } from '../i18n';
 import { FileParseError, parseFile, type ParsedSheet } from '../parsers';
 import type {
   Field,
@@ -120,7 +125,11 @@ function initialDataToRows(initialData: NonNullable<SheetUploaderProps['settings
   ];
 }
 
-export function useUploader(props: SheetUploaderProps, onClose: () => void) {
+export function useUploader(
+  props: SheetUploaderProps,
+  onClose: () => void,
+  translations: Translations = defaultTranslations,
+) {
   const {
     fields: schemaFields,
     settings = {},
@@ -163,14 +172,23 @@ export function useUploader(props: SheetUploaderProps, onClose: () => void) {
   /** field key -> source value -> mapped option value (null means "skip"). */
   const [valueMappings, setValueMappings] = useState<Record<string, Record<string, string | null>>>({});
 
+  const t = translations;
+  const tRef = useRef(t);
+  tRef.current = t;
+  const validationMessages = useMemo(() => validationMessagesFrom(t), [t]);
+  const validationMessagesRef = useRef(validationMessages);
+  validationMessagesRef.current = validationMessages;
+
   const fields = useMemo<NormalizedField[]>(() => {
     const removed = new Set(removedFieldKeys);
-    const base = schemaFields.filter((field) => !removed.has(field.key)).map((f) => normalizeField(f));
+    const base = schemaFields
+      .filter((field) => !removed.has(field.key))
+      .map((f) => normalizeField(f, false, validationMessages));
     const extra = extraFields
       .filter((field) => !removed.has(field.key))
-      .map((f) => normalizeField(f, true));
+      .map((f) => normalizeField(f, true, validationMessages));
     return [...base, ...extra];
-  }, [schemaFields, extraFields, removedFieldKeys]);
+  }, [schemaFields, extraFields, removedFieldKeys, validationMessages]);
 
   // Callbacks and derived data the async flows need without re-creating them.
   const fieldsRef = useRef(fields);
@@ -202,7 +220,13 @@ export function useUploader(props: SheetUploaderProps, onClose: () => void) {
   const reportError = useCallback(
     (error: unknown) => {
       const normalized = error instanceof Error ? error : new Error(String(error));
-      setBanner(normalized.message, 'error');
+      // Errors raised by the package carry a code, so the banner can speak the
+      // active language; `onError` still receives the original error.
+      const shown =
+        normalized instanceof FileParseError && normalized.code
+          ? formatMessage(tRef.current.errors[normalized.code], normalized.params)
+          : normalized.message;
+      setBanner(shown, 'error');
       onError?.(normalized);
       if (!(normalized instanceof FileParseError) && typeof console !== 'undefined') {
         console.error('[react-sheet-uploader]', normalized);
@@ -298,9 +322,9 @@ export function useUploader(props: SheetUploaderProps, onClose: () => void) {
   );
 
   const submitState = useMemo(
-    () => canSubmit(state.records, fields, invalidDataBehavior, allowEmptySubmit),
+    () => canSubmit(state.records, fields, invalidDataBehavior, allowEmptySubmit, t.submit),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.records, state.dataVersion, invalidDataBehavior, allowEmptySubmit],
+    [state.records, state.dataVersion, invalidDataBehavior, allowEmptySubmit, t.submit],
   );
 
   /* ---------------------------------------------------------------------- */
@@ -340,7 +364,7 @@ export function useUploader(props: SheetUploaderProps, onClose: () => void) {
 
   const enterReview = useCallback(
     async (records: InternalRecord[]) => {
-      patch({ busy: settings.reviewStep?.processingText ?? 'Preparing your data…' });
+      patch({ busy: settings.reviewStep?.processingText ?? tRef.current.modal.preparingData });
       try {
         // These records are not in state until the end of this function, so
         // publish them early: a REVIEW_STEP hook calling `addField` seeds its
@@ -409,8 +433,11 @@ export function useUploader(props: SheetUploaderProps, onClose: () => void) {
     aiMatchAbort.current?.abort();
     const missing = unmappedRequiredFields(stateRef.current.mappings, fieldsRef.current);
     if (missing.length > 0) {
+      const { common, match } = tRef.current;
       setBanner(
-        `Map ${missing.map((f) => f.label).join(', ')} before continuing.`,
+        formatMessage(match.missingRequired, {
+          fields: missing.map((f) => f.label).join(common.listSeparator),
+        }),
         'error',
       );
       return;
@@ -541,7 +568,7 @@ export function useUploader(props: SheetUploaderProps, onClose: () => void) {
     async (sheets: ParsedSheet[], filename: string | null) => {
       const usable = sheets.filter((sheet) => sheet.rows.length > 0);
       if (usable.length === 0) {
-        reportError(new FileParseError('That file has no data in it.'));
+        reportError(FileParseError.of('noData'));
         return;
       }
 
@@ -553,9 +580,11 @@ export function useUploader(props: SheetUploaderProps, onClose: () => void) {
         const tooBig = usable.find((sheet) => sheet.rows.length - 1 > maxRecords);
         if (tooBig) {
           reportError(
-            new FileParseError(
-              `“${tooBig.name}” has ${tooBig.rows.length - 1} rows, more than the ${maxRecords}-row limit.`,
-            ),
+            FileParseError.of('tooManyRows', {
+              sheet: tooBig.name,
+              count: tooBig.rows.length - 1,
+              max: maxRecords,
+            }),
           );
           return;
         }
@@ -589,7 +618,10 @@ export function useUploader(props: SheetUploaderProps, onClose: () => void) {
 
   const acceptFile = useCallback(
     async (file: File) => {
-      patch({ busy: `Reading ${file.name}…`, banner: null });
+      patch({
+        busy: formatMessage(tRef.current.modal.readingFile, { filename: file.name }),
+        banner: null,
+      });
       try {
         const parsed = await parseFile(file, {
           settings: {
@@ -719,13 +751,19 @@ export function useUploader(props: SheetUploaderProps, onClose: () => void) {
 
   const submit = useCallback(async () => {
     const records = stateRef.current.records;
-    const check = canSubmit(records, fieldsRef.current, invalidDataBehavior, allowEmptySubmit);
+    const check = canSubmit(
+      records,
+      fieldsRef.current,
+      invalidDataBehavior,
+      allowEmptySubmit,
+      tRef.current.submit,
+    );
     if (!check.allowed) {
-      setBanner(check.reason ?? 'This import cannot be submitted yet.', 'error');
+      setBanner(check.reason ?? tRef.current.errors.cannotSubmit, 'error');
       return;
     }
 
-    patch({ busy: 'Finishing up…', banner: null });
+    patch({ busy: tRef.current.modal.finishing, banner: null });
 
     try {
       await runStepHooks('REVIEW_STEP_PRE_SUBMIT', {
@@ -751,7 +789,7 @@ export function useUploader(props: SheetUploaderProps, onClose: () => void) {
         const outcome = await beforeFinish(data, metadata, instanceRef.current as UploaderInstance);
         if (outcome && outcome.cancel) {
           patch({ busy: null });
-          setBanner(outcome.message ?? 'This import was cancelled.', 'error');
+          setBanner(outcome.message ?? tRef.current.errors.cancelled, 'error');
           return;
         }
       }
@@ -813,7 +851,7 @@ export function useUploader(props: SheetUploaderProps, onClose: () => void) {
           else next.splice(Math.max(0, position), 0, field);
           return next;
         });
-        const normalized = normalizeField(field, true);
+        const normalized = normalizeField(field, true, validationMessagesRef.current);
 
         // `setExtraFields` only reaches `fields` on the next render, but hooks
         // running later in this same tick read `fieldsRef` — a REVIEW_STEP hook

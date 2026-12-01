@@ -11,6 +11,7 @@
  */
 
 import type { AiMatchFn } from './core/aiMatch';
+import type { DeepPartial, Translations } from './i18n/types';
 
 /* -------------------------------------------------------------------------- */
 /* Messages                                                                    */
@@ -396,7 +397,10 @@ export interface ReviewStepSettings {
   enableExport?: boolean;
   /** Base name for the exported file. Defaults to `import`. */
   exportFilename?: string;
-  /** Accepted for parity; only `en` ships with this package. */
+  /**
+   * UI language, as in Dromo. The top-level `locale` prop takes precedence.
+   * See `SheetUploaderProps.locale`.
+   */
   locale?: string;
 }
 
@@ -807,6 +811,22 @@ export interface SheetUploaderProps {
   onError?: (error: Error) => void;
 
   className?: string;
+
+  /**
+   * UI language, as a BCP 47 tag such as `ja`, `ja-JP` or `de-DE`. Matched on
+   * the language subtag against the built-in dictionaries (`en`, `de`, `es`,
+   * `it`, `nl`, `ja`); anything else falls back to English. Falls back to
+   * `settings.reviewStep.locale` when omitted.
+   *
+   * Only the interface text changes. How dates are read is still decided per
+   * field, by the `locale`/`dayFirst` options on date-like field types.
+   */
+  locale?: string;
+  /**
+   * Overrides for any interface string, laid over the dictionary chosen by
+   * `locale`. Partial at any depth; see the exported `Translations` type.
+   */
+  translations?: DeepPartial<Translations>;
 
   /* -- Accepted for Dromo parity; no effect in this package ---------------- */
 

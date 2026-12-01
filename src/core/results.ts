@@ -2,6 +2,7 @@
  * Assembling the final payload handed to `beforeFinish` and `onResults`.
  */
 
+import { defaultTranslations, formatPlural, type Translations } from '../i18n';
 import type { NormalizedField } from './fieldTypes';
 import type { ColumnMapping } from './matching';
 import {
@@ -172,6 +173,7 @@ export function canSubmit(
   fields: NormalizedField[],
   invalidDataBehavior: InvalidDataBehavior,
   allowEmptySubmit: boolean,
+  messages: Translations['submit'] = defaultTranslations.submit,
 ): { allowed: boolean; reason?: string } {
   // Matches what `buildResults` will actually submit.
   const hidden = hiddenKeysOf(fields);
@@ -181,7 +183,7 @@ export function canSubmit(
   if (invalidDataBehavior === 'BLOCK_SUBMIT' && errorCount > 0) {
     return {
       allowed: false,
-      reason: `Fix ${errorCount} row${errorCount === 1 ? '' : 's'} with errors before continuing.`,
+      reason: formatPlural(messages.fixErrors, errorCount),
     };
   }
 
@@ -192,9 +194,7 @@ export function canSubmit(
     return {
       allowed: false,
       reason:
-        errorCount > 0
-          ? 'Every row has an error, so there is nothing to submit.'
-          : 'There is no data to submit.',
+        errorCount > 0 ? messages.allRowsInvalid : messages.noData,
     };
   }
 

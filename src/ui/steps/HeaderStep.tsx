@@ -1,3 +1,5 @@
+import { useTranslations } from '../../i18n/context';
+
 interface HeaderStepProps {
   rows: string[][];
   headerRowIndex: number;
@@ -8,14 +10,13 @@ interface HeaderStepProps {
 const PREVIEW_ROWS = 25;
 
 export function HeaderStep({ rows, headerRowIndex, onSelect }: HeaderStepProps) {
+  const t = useTranslations();
   const preview = rows.slice(0, PREVIEW_ROWS);
 
   return (
     <>
-      <h3 className="rsu-section-title">Which row has your column names?</h3>
-      <p className="rsu-section-hint">
-        Click the row that holds the headers. Anything above it is ignored.
-      </p>
+      <h3 className="rsu-section-title">{t.header.title}</h3>
+      <p className="rsu-section-hint">{t.header.hint}</p>
 
       <div className="rsu-preview-wrap">
         <table className="rsu-preview">

@@ -18,9 +18,7 @@ function cellToString(value: unknown): string {
 /** Converts parsed JSON into a header row plus data rows. */
 export function jsonToRows(parsed: unknown): string[][] {
   if (!Array.isArray(parsed)) {
-    throw new FileParseError(
-      'JSON imports must be an array of objects or an array of arrays.',
-    );
+    throw FileParseError.of('jsonNotArray');
   }
   if (parsed.length === 0) return [];
 
@@ -35,7 +33,7 @@ export function jsonToRows(parsed: unknown): string[][] {
   const seen = new Set<string>();
   for (const item of parsed) {
     if (item === null || typeof item !== 'object') {
-      throw new FileParseError('JSON imports must contain objects of the same shape.');
+      throw FileParseError.of('jsonMixedShape');
     }
     for (const key of Object.keys(item as Record<string, unknown>)) {
       if (!seen.has(key)) {
@@ -57,9 +55,9 @@ export function parseJsonFile(text: string): string[][] {
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    throw new FileParseError(
-      `The file is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    throw FileParseError.of('invalidJson', {
+      detail: error instanceof Error ? error.message : String(error),
+    });
   }
   return jsonToRows(parsed);
 }

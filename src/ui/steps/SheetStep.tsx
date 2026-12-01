@@ -1,3 +1,5 @@
+import { formatMessage, formatPlural } from '../../i18n';
+import { useTranslations } from '../../i18n/context';
 import type { ParsedSheet } from '../../parsers';
 
 interface SheetStepProps {
@@ -7,10 +9,11 @@ interface SheetStepProps {
 }
 
 export function SheetStep({ sheets, selected, onSelect }: SheetStepProps) {
+  const t = useTranslations();
   return (
     <>
-      <h3 className="rsu-section-title">Which sheet holds your data?</h3>
-      <p className="rsu-section-hint">This workbook has more than one sheet.</p>
+      <h3 className="rsu-section-title">{t.sheet.title}</h3>
+      <p className="rsu-section-hint">{t.sheet.hint}</p>
 
       <div className="rsu-choice-list">
         {sheets.map((sheet) => {
@@ -24,8 +27,10 @@ export function SheetStep({ sheets, selected, onSelect }: SheetStepProps) {
             >
               <span className="rsu-choice-name">{sheet.name}</span>
               <span className="rsu-choice-meta">
-                {dataRows.toLocaleString()} row{dataRows === 1 ? '' : 's'} ·{' '}
-                {(sheet.rows[0]?.length ?? 0).toLocaleString()} columns
+                {formatPlural(t.sheet.rows, dataRows, { count: dataRows.toLocaleString() })} ·{' '}
+                {formatMessage(t.sheet.columns, {
+                  count: (sheet.rows[0]?.length ?? 0).toLocaleString(),
+                })}
               </span>
             </button>
           );

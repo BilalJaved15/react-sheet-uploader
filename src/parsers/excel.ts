@@ -50,13 +50,13 @@ export async function parseWorkbook(buffer: ArrayBuffer): Promise<ParsedSheet[]>
       data: unknown[][];
     }>;
   } catch (error) {
-    throw new FileParseError(
-      `Could not read the spreadsheet: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    throw FileParseError.of('spreadsheetFailed', {
+      detail: error instanceof Error ? error.message : String(error),
+    });
   }
 
   if (!Array.isArray(sheets) || sheets.length === 0) {
-    throw new FileParseError('The workbook contains no sheets.');
+    throw FileParseError.of('noSheets');
   }
 
   const parsed = sheets.map((sheet, index) => ({
