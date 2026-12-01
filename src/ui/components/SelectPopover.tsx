@@ -8,6 +8,8 @@
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { formatMessage } from '../../i18n';
+import { useTranslations } from '../../i18n/context';
 import type { SelectOption } from '../../types';
 import { CheckIcon } from './Icons';
 
@@ -35,6 +37,7 @@ export function SelectPopover({
   onChange,
   onClose,
 }: SelectPopoverProps) {
+  const t = useTranslations();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
@@ -160,9 +163,9 @@ export function SelectPopover({
           ref={searchRef}
           className="rsu-popover-search"
           type="text"
-          placeholder={allowCustom ? 'Search or type a value' : 'Search'}
+          placeholder={allowCustom ? t.select.searchOrType : t.select.search}
           value={query}
-          aria-label="Filter options"
+          aria-label={t.select.filterAriaLabel}
           onChange={(event) => {
             setQuery(event.target.value);
             setActiveIndex(0);
@@ -172,7 +175,7 @@ export function SelectPopover({
 
       <div className="rsu-popover-list">
         {filtered.length === 0 && !allowCustom && (
-          <div className="rsu-popover-empty">No matching options</div>
+          <div className="rsu-popover-empty">{t.select.noMatches}</div>
         )}
 
         {filtered.map((option, index) => {
@@ -197,7 +200,7 @@ export function SelectPopover({
           <button type="button" className="rsu-popover-item rsu-popover-item--custom" onClick={commitCustom}>
             <span className="rsu-popover-check" />
             <span className="rsu-popover-label">
-              Use “{query.trim()}”
+              {formatMessage(t.select.useCustom, { value: query.trim() })}
             </span>
           </button>
         )}
@@ -206,10 +209,10 @@ export function SelectPopover({
       {multiple && (
         <div className="rsu-popover-footer">
           <button type="button" className="rsu-popover-clear" onClick={() => onChange([])}>
-            Clear
+            {t.common.clear}
           </button>
           <button type="button" className="rsu-popover-done" onClick={onClose}>
-            Done
+            {t.common.done}
           </button>
         </div>
       )}

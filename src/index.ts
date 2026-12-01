@@ -111,6 +111,29 @@ export type {
   CustomFileParser,
 } from './types';
 
+/* Translations -------------------------------------------------------------- */
+
+/**
+ * Every interface string, by language. Pass `locale` to pick a dictionary and
+ * `translations` to override individual strings; these exports let apps
+ * inspect the built-in text or build on it.
+ */
+export {
+  defaultTranslations,
+  builtInTranslations,
+  resolveTranslations,
+  matchBuiltInLocale,
+  formatMessage,
+  formatPlural,
+} from './i18n';
+export type {
+  Translations,
+  TranslationPlural,
+  DeepPartial,
+  BuiltInLocale,
+  MessageParams,
+} from './i18n';
+
 /* Escape hatches ------------------------------------------------------------ */
 
 /**
@@ -118,8 +141,14 @@ export type {
  * These are not part of the Dromo compatibility surface and may change more
  * freely than the component API.
  */
-export { coerceValue, normalizeField, parseFieldType } from './core/fieldTypes';
-export type { NormalizedField, CoercionResult } from './core/fieldTypes';
+export {
+  coerceValue,
+  normalizeField,
+  parseFieldType,
+  validationMessagesFrom,
+  DEFAULT_VALIDATION_MESSAGES,
+} from './core/fieldTypes';
+export type { NormalizedField, CoercionResult, ValidationMessages } from './core/fieldTypes';
 export { validateRecords } from './core/validators';
 export { autoMatchColumns, detectHeaderRow, buildSourceColumns } from './core/matching';
 export type { ColumnMapping, SourceColumn } from './core/matching';
@@ -137,4 +166,4 @@ export { buildTemplateCsv, downloadTemplate } from './core/template';
 export { buildExport, downloadExport, EXPORT_FORMATS } from './core/export';
 export type { ExportFormat } from './core/export';
 export { parseFile, FileParseError } from './parsers';
-export type { ParsedFile, ParsedSheet } from './parsers';
+export type { ParsedFile, ParsedSheet, FileParseErrorCode } from './parsers';

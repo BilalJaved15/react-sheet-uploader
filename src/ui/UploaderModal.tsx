@@ -7,6 +7,8 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { formatMessage, resolveTranslations } from '../i18n';
+import { TranslationsProvider } from '../i18n/context';
 import { useUploader } from '../state/useUploader';
 import type { SheetUploaderProps, StepId } from '../types';
 import { Button } from './components/Button';
@@ -28,7 +30,18 @@ interface UploaderModalProps extends SheetUploaderProps {
 export function UploaderModal(props: UploaderModalProps) {
   const { settings = {}, onClose, onCancel, className, onInstanceReady } = props;
 
-  const controller = useUploader(props, onClose);
+  const locale = props.locale ?? settings.reviewStep?.locale;
+  // Keyed on the serialized overrides so an inline `translations={{...}}`
+  // object does not produce new strings — and re-normalized fields — on every
+  // render.
+  const overridesKey = props.translations ? JSON.stringify(props.translations) : '';
+  const t = useMemo(
+    () => resolveTranslations(locale, props.translations),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [locale, overridesKey],
+  );
+
+  const controller = useUploader(props, onClose, t);
   const { state, fields, rows, sourceColumns, actions, visibleSteps, instance } = controller;
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -101,11 +114,12 @@ export function UploaderModal(props: UploaderModalProps) {
     dialogRef.current?.focus();
   }, []);
 
+  const identifier = props.importIdentifier ?? settings.importIdentifier;
   const title =
     settings.title ??
-    (props.importIdentifier ?? settings.importIdentifier
-      ? `Add ${props.importIdentifier ?? settings.importIdentifier}`
-      : 'Import data');
+    (identifier
+      ? formatMessage(t.modal.titleWithIdentifier, { name: identifier })
+      : t.modal.defaultTitle);
 
   const stepIndex = visibleSteps.indexOf(state.step as StepId);
 
@@ -117,66 +131,68 @@ export function UploaderModal(props: UploaderModalProps) {
   const footer = renderFooter();
 
   return createPortal(
-    <div className={`rsu-root${className ? ` ${className}` : ''}`} style={themeVars}>
-      <div className="rsu-overlay" onMouseDown={(event) => event.target === event.currentTarget && cancel()}>
-        <div
-          ref={dialogRef}
-          className="rsu-dialog"
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
-          tabIndex={-1}
-          onMouseDown={(event) => event.stopPropagation()}
-        >
-          <header className="rsu-header">
-            <div>
-              <h2 className="rsu-title">{title}</h2>
-              {state.filename && <p className="rsu-subtitle">{state.filename}</p>}
-            </div>
-            <button type="button" className="rsu-close" aria-label="Close" onClick={cancel}>
-              <CloseIcon size={17} />
-            </button>
-          </header>
-
-          {state.step !== 'confirm' && (
-            <Stepper
-              steps={visibleSteps}
-              current={state.step}
-              onNavigate={(step) => actions.goToStep(step)}
-            />
-          )}
-
-          {state.banner && (
-            <div className={`rsu-banner rsu-banner--${state.banner.level}`} role="alert">
-              <span>{state.banner.message}</span>
-              <button
-                type="button"
-                className="rsu-banner-dismiss"
-                aria-label="Dismiss"
-                onClick={() => actions.setBanner(null)}
-              >
-                <CloseIcon size={14} />
+    <TranslationsProvider value={t}>
+      <div className={`rsu-root${className ? ` ${className}` : ''}`} style={themeVars}>
+        <div className="rsu-overlay" onMouseDown={(event) => event.target === event.currentTarget && cancel()}>
+          <div
+            ref={dialogRef}
+            className="rsu-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
+            tabIndex={-1}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <header className="rsu-header">
+              <div>
+                <h2 className="rsu-title">{title}</h2>
+                {state.filename && <p className="rsu-subtitle">{state.filename}</p>}
+              </div>
+              <button type="button" className="rsu-close" aria-label={t.common.close} onClick={cancel}>
+                <CloseIcon size={17} />
               </button>
-            </div>
-          )}
+            </header>
 
-          <div className="rsu-relative">
-            <div className={`rsu-body${state.step === 'review' ? ' rsu-body--flush' : ''}`}>
-              {renderStep()}
-            </div>
+            {state.step !== 'confirm' && (
+              <Stepper
+                steps={visibleSteps}
+                current={state.step}
+                onNavigate={(step) => actions.goToStep(step)}
+              />
+            )}
 
-            {state.busy && (
-              <div className="rsu-busy" role="status" aria-live="polite">
-                <div className="rsu-spinner" />
-                <span className="rsu-busy-text">{state.busy}</span>
+            {state.banner && (
+              <div className={`rsu-banner rsu-banner--${state.banner.level}`} role="alert">
+                <span>{state.banner.message}</span>
+                <button
+                  type="button"
+                  className="rsu-banner-dismiss"
+                  aria-label={t.common.dismiss}
+                  onClick={() => actions.setBanner(null)}
+                >
+                  <CloseIcon size={14} />
+                </button>
               </div>
             )}
-          </div>
 
-          {footer && <footer className="rsu-footer">{footer}</footer>}
+            <div className="rsu-relative">
+              <div className={`rsu-body${state.step === 'review' ? ' rsu-body--flush' : ''}`}>
+                {renderStep()}
+              </div>
+
+              {state.busy && (
+                <div className="rsu-busy" role="status" aria-live="polite">
+                  <div className="rsu-spinner" />
+                  <span className="rsu-busy-text">{state.busy}</span>
+                </div>
+              )}
+            </div>
+
+            {footer && <footer className="rsu-footer">{footer}</footer>}
+          </div>
         </div>
       </div>
-    </div>,
+    </TranslationsProvider>,
     document.body,
   );
 
@@ -254,7 +270,7 @@ export function UploaderModal(props: UploaderModalProps) {
       case 'confirm':
         return (
           <div className="rsu-confirm">
-            <div className="rsu-confirm-title">Import complete</div>
+            <div className="rsu-confirm-title">{t.modal.importComplete}</div>
             <div className="rsu-confirm-body">{state.confirmationMessage}</div>
           </div>
         );
@@ -268,11 +284,11 @@ export function UploaderModal(props: UploaderModalProps) {
     const back =
       stepIndex > 0 ? (
         <Button variant="secondary" onClick={goBack}>
-          Back
+          {t.common.back}
         </Button>
       ) : (
         <Button variant="tertiary" onClick={cancel}>
-          Cancel
+          {t.common.cancel}
         </Button>
       );
 
@@ -287,7 +303,7 @@ export function UploaderModal(props: UploaderModalProps) {
             {back}
             <div className="rsu-footer-actions">
               <Button variant="primary" onClick={() => actions.confirmHeader(state.headerRowIndex)}>
-                Continue
+                {t.common.continue}
               </Button>
             </div>
           </>
@@ -299,7 +315,7 @@ export function UploaderModal(props: UploaderModalProps) {
             {back}
             <div className="rsu-footer-actions">
               <Button variant="primary" onClick={() => void actions.confirmMatch()}>
-                Continue
+                {t.common.continue}
               </Button>
             </div>
           </>
@@ -311,7 +327,7 @@ export function UploaderModal(props: UploaderModalProps) {
             {back}
             <div className="rsu-footer-actions">
               <Button variant="primary" onClick={() => void actions.buildAndReview()}>
-                Continue
+                {t.common.continue}
               </Button>
             </div>
           </>
@@ -330,7 +346,7 @@ export function UploaderModal(props: UploaderModalProps) {
                 disabled={!controller.submitState.allowed}
                 onClick={() => void actions.submit()}
               >
-                Submit
+                {t.common.submit}
               </Button>
             </div>
           </>
@@ -340,7 +356,7 @@ export function UploaderModal(props: UploaderModalProps) {
         return (
           <div className="rsu-footer-actions">
             <Button variant="primary" onClick={onClose}>
-              Done
+              {t.common.done}
             </Button>
           </div>
         );

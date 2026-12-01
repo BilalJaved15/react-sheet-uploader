@@ -21,6 +21,7 @@ import {
 import { CALLING_CODES, CALLING_CODE_BY_COUNTRY, lookupCountry, lookupUsState } from './data/regions';
 import { formatNumber, parseNumber, roundTo } from './numbers';
 import { bestMatch, normalizeForMatch } from './similarity';
+import { defaultTranslations, formatMessage, formatPlural, type Translations } from '../i18n';
 import type {
   AnyFieldTypeOptions,
   Field,
@@ -48,6 +49,28 @@ export interface NormalizedField {
   isCustom: boolean;
   /** The field as the developer wrote it. */
   source: Field;
+  /**
+   * Strings for this field's type and validation messages. English when
+   * absent; the component sets it from the resolved `locale`/`translations`.
+   */
+  messages?: ValidationMessages;
+}
+
+/** The strings type coercion and the validators produce. */
+export type ValidationMessages = Translations['validation'] & {
+  /** Joins lists of names and values inside messages. */
+  listSeparator: string;
+};
+
+/** English validation strings, the default for headless use. */
+export const DEFAULT_VALIDATION_MESSAGES: ValidationMessages = {
+  ...defaultTranslations.validation,
+  listSeparator: defaultTranslations.common.listSeparator,
+};
+
+/** Builds the per-field message set from a full `Translations` object. */
+export function validationMessagesFrom(translations: Translations): ValidationMessages {
+  return { ...translations.validation, listSeparator: translations.common.listSeparator };
 }
 
 export interface CoercionResult {
@@ -104,7 +127,11 @@ export function parseFieldType(type: FieldType | undefined): {
   return { typeName: 'string', typeOptions: {} };
 }
 
-export function normalizeField(field: Field, isCustom = false): NormalizedField {
+export function normalizeField(
+  field: Field,
+  isCustom = false,
+  messages?: ValidationMessages,
+): NormalizedField {
   const { typeName, typeOptions } = parseFieldType(field.type);
 
   // `selectOptions` may sit on the field or inside the type options; the field
@@ -127,6 +154,7 @@ export function normalizeField(field: Field, isCustom = false): NormalizedField 
     manyToOne: field.manyToOne ?? false,
     isCustom,
     source: field,
+    ...(messages ? { messages } : {}),
   };
 }
 
@@ -152,18 +180,18 @@ function fail(display: string, error: string): CoercionResult {
   return { display, output: display === '' ? null : display, error, autofixed: false };
 }
 
-function coerceNumber(raw: string, options: AnyFieldTypeOptions): CoercionResult {
+function coerceNumber(raw: string, options: AnyFieldTypeOptions, m: ValidationMessages): CoercionResult {
   const parsed = parseNumber(raw);
-  if (parsed === null) return fail(raw, 'Not a valid number');
+  if (parsed === null) return fail(raw, m.number);
 
   let value = parsed.value;
   if (options.round !== undefined) value = roundTo(value, options.round);
 
   if (options.min !== undefined && value < options.min) {
-    return fail(raw, `Must be at least ${options.min}`);
+    return fail(raw, formatMessage(m.numberMin, { min: String(options.min) }));
   }
   if (options.max !== undefined && value > options.max) {
-    return fail(raw, `Must be at most ${options.max}`);
+    return fail(raw, formatMessage(m.numberMax, { max: String(options.max) }));
   }
 
   const preset = options.preset ?? 'default';
@@ -183,21 +211,21 @@ function coerceDateLike(
   raw: string,
   typeName: 'date' | 'datetime' | 'time',
   options: AnyFieldTypeOptions,
+  m: ValidationMessages,
 ): CoercionResult {
   // An explicit `dayFirst` wins; otherwise a declared `locale` decides the
   // reading of ambiguous numeric dates like `05.01.2024`.
   const dayFirst = options.dayFirst ?? localeIsDayFirst(options.locale);
   const clock = parseDateValue(raw, { dayFirst });
   if (clock === null) {
-    const label = typeName === 'time' ? 'time' : typeName === 'date' ? 'date' : 'date and time';
-    return fail(raw, `Not a valid ${label}`);
+    return fail(raw, typeName === 'time' ? m.time : typeName === 'date' ? m.date : m.datetime);
   }
 
   if (typeName === 'time' && !clock.hasTime && clock.hasDate) {
-    return fail(raw, 'Not a valid time');
+    return fail(raw, m.time);
   }
   if (typeName !== 'time' && !clock.hasDate) {
-    return fail(raw, `Not a valid ${typeName === 'date' ? 'date' : 'date and time'}`);
+    return fail(raw, typeName === 'date' ? m.date : m.datetime);
   }
 
   const withSeconds = options.withSeconds ?? false;
@@ -264,17 +292,19 @@ function coerceSelect(
   raw: string,
   selectOptions: SelectOption[],
   options: AnyFieldTypeOptions,
+  m: ValidationMessages,
 ): CoercionResult {
   const option = resolveSelectOption(raw, selectOptions, options);
   if (option) return ok(option.label, option.value, option.label !== raw);
   if (options.allowCustom) return ok(raw, raw, false);
-  return fail(raw, `"${raw}" is not one of the allowed options`);
+  return fail(raw, formatMessage(m.selectOption, { value: raw }));
 }
 
 function coerceMultiSelect(
   raw: string,
   selectOptions: SelectOption[],
   options: AnyFieldTypeOptions,
+  m: ValidationMessages,
 ): CoercionResult {
   const delimiter = options.delimiter ?? ',';
   const trimValues = options.trimValues ?? true;
@@ -312,9 +342,9 @@ function coerceMultiSelect(
     return {
       display,
       output: values,
-      error: `${unmatched.map((v) => `"${v}"`).join(', ')} ${
-        unmatched.length === 1 ? 'is' : 'are'
-      } not among the allowed options`,
+      error: formatPlural(m.multiSelectOptions, unmatched.length, {
+        values: unmatched.map((v) => `"${v}"`).join(m.listSeparator),
+      }),
       autofixed: false,
     };
   }
@@ -322,30 +352,30 @@ function coerceMultiSelect(
   return ok(display, values, duplicated || display !== raw);
 }
 
-function coerceEmail(raw: string): CoercionResult {
+function coerceEmail(raw: string, m: ValidationMessages): CoercionResult {
   const trimmed = raw.trim();
-  if (!EMAIL_RE.test(trimmed)) return fail(raw, 'Not a valid email address');
+  if (!EMAIL_RE.test(trimmed)) return fail(raw, m.email);
 
   const domain = trimmed.slice(trimmed.lastIndexOf('@') + 1);
   const tld = domain.slice(domain.lastIndexOf('.') + 1);
   // Reject IP-literal domains, which the HTML5 pattern would otherwise allow.
-  if (/^\d+$/.test(tld)) return fail(raw, 'Not a valid email address');
+  if (/^\d+$/.test(tld)) return fail(raw, m.email);
 
   const normalized = trimmed.toLowerCase();
   return ok(normalized, normalized, normalized !== raw);
 }
 
-function coerceCountry(raw: string, options: AnyFieldTypeOptions): CoercionResult {
+function coerceCountry(raw: string, options: AnyFieldTypeOptions, m: ValidationMessages): CoercionResult {
   const country = lookupCountry(raw);
-  if (!country) return fail(raw, 'Not a recognized country');
+  if (!country) return fail(raw, m.country);
 
   const value = options.format === '3-letter' ? country.alpha3 : country.alpha2;
   return ok(value, value, value !== raw);
 }
 
-function coerceUsState(raw: string): CoercionResult {
+function coerceUsState(raw: string, m: ValidationMessages): CoercionResult {
   const state = lookupUsState(raw);
-  if (!state) return fail(raw, 'Not a recognized US state or territory');
+  if (!state) return fail(raw, m.usState);
   return ok(state.code, state.code, state.code !== raw);
 }
 
@@ -356,12 +386,12 @@ function coerceUsState(raw: string): CoercionResult {
  */
 const KEEPS_LEADING_ZERO = new Set(['IT']);
 
-function coercePhone(raw: string, options: AnyFieldTypeOptions): CoercionResult {
+function coercePhone(raw: string, options: AnyFieldTypeOptions, m: ValidationMessages): CoercionResult {
   const trimmed = raw.trim();
   const hasPlus = trimmed.startsWith('+');
   const digits = trimmed.replace(/\D/g, '');
 
-  if (digits.length === 0) return fail(raw, 'Not a valid phone number');
+  if (digits.length === 0) return fail(raw, m.phone);
 
   let e164: string;
   if (hasPlus) {
@@ -369,7 +399,7 @@ function coercePhone(raw: string, options: AnyFieldTypeOptions): CoercionResult 
   } else if (options.country) {
     const country = options.country.toUpperCase();
     const callingCode = CALLING_CODE_BY_COUNTRY.get(country);
-    if (!callingCode) return fail(raw, `Unknown country code "${options.country}"`);
+    if (!callingCode) return fail(raw, formatMessage(m.unknownCountryCode, { country: String(options.country) }));
 
     // Most countries prefix national dialling with a trunk `0` that is dropped
     // in international form: UK `020 7946 0958` is `+44 20 7946 0958`.
@@ -390,15 +420,15 @@ function coercePhone(raw: string, options: AnyFieldTypeOptions): CoercionResult 
   }
 
   // E.164 allows 15 digits total; the shortest real numbers are 8 with a code.
-  if (e164.length < 7 || e164.length > 15) return fail(raw, 'Not a valid phone number');
+  if (e164.length < 7 || e164.length > 15) return fail(raw, m.phone);
 
   const callingCode = CALLING_CODES.find((code) => e164.startsWith(code));
   if (!callingCode && !options.country) {
-    return fail(raw, 'Not a valid phone number');
+    return fail(raw, m.phone);
   }
 
   const national = callingCode ? e164.slice(callingCode.length) : e164;
-  if (national.length < 4) return fail(raw, 'Not a valid phone number');
+  if (national.length < 4) return fail(raw, m.phone);
 
   const formatted = callingCode ? `+${callingCode} ${national}` : `+${e164}`;
   const canonical = `+${e164}`;
@@ -412,44 +442,44 @@ function coercePhone(raw: string, options: AnyFieldTypeOptions): CoercionResult 
   return ok(display, output, display !== raw);
 }
 
-function coerceSsn(raw: string, options: AnyFieldTypeOptions): CoercionResult {
+function coerceSsn(raw: string, options: AnyFieldTypeOptions, m: ValidationMessages): CoercionResult {
   const digits = raw.replace(/\D/g, '');
-  if (digits.length !== 9) return fail(raw, 'Not a valid SSN');
+  if (digits.length !== 9) return fail(raw, m.ssn);
 
   const area = digits.slice(0, 3);
   const group = digits.slice(3, 5);
   const serial = digits.slice(5);
 
   // Ranges the SSA has never issued.
-  if (area === '000' || area === '666' || Number(area) >= 900) return fail(raw, 'Not a valid SSN');
-  if (group === '00' || serial === '0000') return fail(raw, 'Not a valid SSN');
+  if (area === '000' || area === '666' || Number(area) >= 900) return fail(raw, m.ssn);
+  if (group === '00' || serial === '0000') return fail(raw, m.ssn);
 
   const value = options.outputDash ? `${area}-${group}-${serial}` : digits;
   return ok(value, value, value !== raw);
 }
 
-function coerceDomain(raw: string, options: AnyFieldTypeOptions): CoercionResult {
+function coerceDomain(raw: string, options: AnyFieldTypeOptions, m: ValidationMessages): CoercionResult {
   let text = raw.trim().toLowerCase();
   text = text.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
-  if (text === '') return fail(raw, 'Not a valid domain');
+  if (text === '') return fail(raw, m.domain);
 
   const labels = text.split('.');
-  if (labels.length < 2) return fail(raw, 'Not a valid domain');
-  if (!labels.every((label) => DOMAIN_LABEL_RE.test(label))) return fail(raw, 'Not a valid domain');
+  if (labels.length < 2) return fail(raw, m.domain);
+  if (!labels.every((label) => DOMAIN_LABEL_RE.test(label))) return fail(raw, m.domain);
 
   const tld = labels[labels.length - 1] ?? '';
-  if (tld.length < 2 || /\d/.test(tld)) return fail(raw, 'Not a valid domain');
+  if (tld.length < 2 || /\d/.test(tld)) return fail(raw, m.domain);
 
   if (options.allowSubdomains === false && labels.length > 2) {
-    return fail(raw, 'Subdomains are not allowed');
+    return fail(raw, m.subdomains);
   }
 
   return ok(text, text, text !== raw);
 }
 
-function coerceUrl(raw: string, options: AnyFieldTypeOptions): CoercionResult {
+function coerceUrl(raw: string, options: AnyFieldTypeOptions, m: ValidationMessages): CoercionResult {
   const trimmed = raw.trim();
-  if (trimmed === '') return fail(raw, 'Not a valid URL');
+  if (trimmed === '') return fail(raw, m.url);
 
   // Bare domains are common in spreadsheets; assume https rather than rejecting.
   const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`;
@@ -458,14 +488,14 @@ function coerceUrl(raw: string, options: AnyFieldTypeOptions): CoercionResult {
   try {
     url = new URL(withScheme);
   } catch {
-    return fail(raw, 'Not a valid URL');
+    return fail(raw, m.url);
   }
 
-  if (!url.hostname.includes('.')) return fail(raw, 'Not a valid URL');
+  if (!url.hostname.includes('.')) return fail(raw, m.url);
 
   const protocol = url.protocol.replace(':', '');
   if (options.acceptedProtocols && !options.acceptedProtocols.includes(protocol)) {
-    return fail(raw, `Protocol must be one of: ${options.acceptedProtocols.join(', ')}`);
+    return fail(raw, formatMessage(m.urlProtocol, { protocols: options.acceptedProtocols.join(m.listSeparator) }));
   }
 
   if (options.acceptedDomains && options.acceptedDomains.length > 0) {
@@ -474,37 +504,37 @@ function coerceUrl(raw: string, options: AnyFieldTypeOptions): CoercionResult {
       const target = domain.toLowerCase().replace(/^\./, '');
       return host === target || host.endsWith(`.${target}`);
     });
-    if (!allowed) return fail(raw, `Domain must be one of: ${options.acceptedDomains.join(', ')}`);
+    if (!allowed) return fail(raw, formatMessage(m.urlDomain, { domains: options.acceptedDomains.join(m.listSeparator) }));
   }
 
   const normalized = url.toString();
   return ok(normalized, normalized, normalized !== raw);
 }
 
-function coerceZip(raw: string, options: AnyFieldTypeOptions): CoercionResult {
+function coerceZip(raw: string, options: AnyFieldTypeOptions, m: ValidationMessages): CoercionResult {
   const digits = raw.replace(/\D/g, '');
 
   if (options.format === '9-digit') {
-    if (digits.length !== 9) return fail(raw, 'Not a valid 9-digit ZIP code');
+    if (digits.length !== 9) return fail(raw, m.zip9);
     const value = options.outputDash ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
     return ok(value, value, value !== raw);
   }
 
   // 5-digit mode still accepts ZIP+4 input, truncating to the base code.
-  if (digits.length !== 5 && digits.length !== 9) return fail(raw, 'Not a valid ZIP code');
+  if (digits.length !== 5 && digits.length !== 9) return fail(raw, m.zip);
   const value = digits.slice(0, 5);
   return ok(value, value, value !== raw);
 }
 
-function coerceUuid(raw: string, options: AnyFieldTypeOptions): CoercionResult {
+function coerceUuid(raw: string, options: AnyFieldTypeOptions, m: ValidationMessages): CoercionResult {
   const trimmed = raw.trim();
   const match = UUID_RE.exec(trimmed);
-  if (!match) return fail(raw, 'Not a valid UUID');
+  if (!match) return fail(raw, m.uuid);
 
   if (options.version !== undefined) {
     const version = parseInt(match[1] ?? '', 16);
     if (version !== options.version) {
-      return fail(raw, `Not a valid version ${options.version} UUID`);
+      return fail(raw, formatMessage(m.uuidVersion, { version: String(options.version) }));
     }
   }
 
@@ -526,6 +556,7 @@ function coerceUuid(raw: string, options: AnyFieldTypeOptions): CoercionResult {
 export function coerceValue(raw: unknown, field: NormalizedField): CoercionResult {
   const text = raw == null ? '' : String(raw);
   const options = field.typeOptions;
+  const m = field.messages ?? DEFAULT_VALIDATION_MESSAGES;
 
   if (text.trim() === '' && field.typeName !== 'checkbox') {
     return ok(text, field.typeName === 'multi-select' ? [] : null, false);
@@ -536,15 +567,15 @@ export function coerceValue(raw: unknown, field: NormalizedField): CoercionResul
       // Documented to pass through exactly as entered.
       return ok(text, text, false);
     case 'number':
-      return coerceNumber(text, options);
+      return coerceNumber(text, options, m);
     case 'date':
     case 'datetime':
     case 'time':
-      return coerceDateLike(text, field.typeName, options);
+      return coerceDateLike(text, field.typeName, options, m);
     case 'select':
-      return coerceSelect(text, field.selectOptions, options);
+      return coerceSelect(text, field.selectOptions, options, m);
     case 'multi-select':
-      return coerceMultiSelect(text, field.selectOptions, options);
+      return coerceMultiSelect(text, field.selectOptions, options, m);
     case 'checkbox': {
       // An untouched checkbox reads as false but must still *look* empty, so a
       // blank row stays blank rather than filling with the word "false".
@@ -553,23 +584,23 @@ export function coerceValue(raw: unknown, field: NormalizedField): CoercionResul
       return ok(value ? 'true' : 'false', value, String(value) !== text);
     }
     case 'email':
-      return coerceEmail(text);
+      return coerceEmail(text, m);
     case 'country':
-      return coerceCountry(text, options);
+      return coerceCountry(text, options, m);
     case 'phone-number':
-      return coercePhone(text, options);
+      return coercePhone(text, options, m);
     case 'ssn':
-      return coerceSsn(text, options);
+      return coerceSsn(text, options, m);
     case 'domain':
-      return coerceDomain(text, options);
+      return coerceDomain(text, options, m);
     case 'url':
-      return coerceUrl(text, options);
+      return coerceUrl(text, options, m);
     case 'us-state-territory':
-      return coerceUsState(text);
+      return coerceUsState(text, m);
     case 'us-zip-code':
-      return coerceZip(text, options);
+      return coerceZip(text, options, m);
     case 'uuid':
-      return coerceUuid(text, options);
+      return coerceUuid(text, options, m);
     default:
       return ok(text, text, false);
   }

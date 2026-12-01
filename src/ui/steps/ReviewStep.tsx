@@ -2,6 +2,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { downloadExport, type ExportFormat } from '../../core/export';
 import type { NormalizedField } from '../../core/fieldTypes';
 import { cellMessages, messageLevel, recordHasError, type InternalRecord } from '../../core/model';
+import { formatMessage, formatPlural } from '../../i18n';
+import { useTranslations } from '../../i18n/context';
 import type { ReviewStepSettings } from '../../types';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -48,6 +50,7 @@ export function ReviewStep({
   onDeleteRows,
   onAddRow,
 }: ReviewStepProps) {
+  const t = useTranslations();
   const [filter, setFilter] = useState<Filter>('all');
   const [columnFilter, setColumnFilter] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -201,13 +204,13 @@ export function ReviewStep({
           <input
             className="rsu-search"
             type="search"
-            placeholder="Search rows"
-            aria-label="Search rows"
+            placeholder={t.review.searchPlaceholder}
+            aria-label={t.review.searchAriaLabel}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
 
-          <div className="rsu-filter-group" role="group" aria-label="Filter rows">
+          <div className="rsu-filter-group" role="group" aria-label={t.review.filterAriaLabel}>
             <button
               type="button"
               className={`rsu-filter${filter === 'all' && !columnFilter ? ' rsu-filter--active' : ''}`}
@@ -217,7 +220,7 @@ export function ReviewStep({
                 setColumnFilter(null);
               }}
             >
-              All
+              {t.review.filterAll}
               <span className="rsu-filter-count">{records.length.toLocaleString()}</span>
             </button>
             <button
@@ -227,7 +230,7 @@ export function ReviewStep({
               disabled={errorRows === 0}
               onClick={() => setFilter('errors')}
             >
-              Errors
+              {t.review.filterErrors}
               <span className="rsu-filter-count">{errorRows.toLocaleString()}</span>
             </button>
           </div>
@@ -237,9 +240,11 @@ export function ReviewStep({
               type="button"
               className="rsu-chip-filter"
               onClick={() => setColumnFilter(null)}
-              title="Clear the column filter"
+              title={t.review.clearColumnFilter}
             >
-              {fields.find((field) => field.key === columnFilter)?.label ?? columnFilter} errors
+              {formatMessage(t.review.columnErrors, {
+                field: fields.find((field) => field.key === columnFilter)?.label ?? columnFilter,
+              })}
               <span aria-hidden="true">×</span>
             </button>
           )}
@@ -247,7 +252,7 @@ export function ReviewStep({
           {allowAddingRows && (
             <Button variant="tertiary" onClick={onAddRow}>
               <PlusIcon size={14} />
-              Add row
+              {t.review.addRow}
             </Button>
           )}
 
@@ -264,11 +269,11 @@ export function ReviewStep({
           {selectedCount > 0 ? (
             <div className="rsu-selection-actions">
               <span className="rsu-selection-count">
-                {selectedCount.toLocaleString()} selected
+                {formatMessage(t.review.selectedCount, { count: selectedCount.toLocaleString() })}
               </span>
               <Button variant="tertiary" onClick={copySelected}>
                 <CopyIcon size={14} />
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? t.common.copied : t.common.copy}
               </Button>
               {allowRemovingRows && (
                 <Button
@@ -277,11 +282,11 @@ export function ReviewStep({
                   onClick={() => setPendingDelete([...selectedIds])}
                 >
                   <TrashIcon size={14} />
-                  Delete
+                  {t.common.delete}
                 </Button>
               )}
               <Button variant="tertiary" onClick={() => setSelectedIds(new Set())}>
-                Clear
+                {t.common.clear}
               </Button>
             </div>
           ) : (
@@ -289,13 +294,15 @@ export function ReviewStep({
               {errorRows > 0 && (
                 <span>
                   <span className="rsu-count-dot rsu-count-dot--error" />
-                  {errorRows.toLocaleString()} with errors
+                  {formatMessage(t.review.rowsWithErrors, { count: errorRows.toLocaleString() })}
                 </span>
               )}
               {warningRows > 0 && (
                 <span>
                   <span className="rsu-count-dot rsu-count-dot--warning" />
-                  {warningRows.toLocaleString()} with warnings
+                  {formatMessage(t.review.rowsWithWarnings, {
+                    count: warningRows.toLocaleString(),
+                  })}
                 </span>
               )}
             </div>
@@ -320,49 +327,49 @@ export function ReviewStep({
           focusTarget={focusTarget}
           emptyMessage={
             columnFilter
-              ? 'No rows have errors in that column.'
+              ? t.review.emptyColumnFilter
               : filter === 'errors'
-                ? 'No rows have errors.'
+                ? t.review.emptyErrors
                 : search
-                  ? 'No rows match your search.'
-                  : 'No rows to review.'
+                  ? t.review.emptySearch
+                  : t.review.empty
           }
         />
       </div>
 
       {settings.enableNavigatingErrors && !navigatorOpen && (
-        <aside className="rsu-navigator rsu-navigator--collapsed" aria-label="Problems">
+        <aside className="rsu-navigator rsu-navigator--collapsed" aria-label={t.review.problemsAriaLabel}>
           <button
             type="button"
             className="rsu-navigator-reopen"
             aria-expanded="false"
-            title="Show problems"
+            title={t.review.showProblems}
             onClick={() => setNavigatorOpen(true)}
           >
             <ChevronLeftIcon size={15} />
             <span className="rsu-navigator-reopen-label">
               {problems.length === 0
-                ? 'No problems'
-                : `${problems.length} problem${problems.length === 1 ? '' : 's'}`}
+                ? t.review.noProblems
+                : formatPlural(t.review.problemCount, problems.length)}
             </span>
           </button>
         </aside>
       )}
 
       {settings.enableNavigatingErrors && navigatorOpen && (
-        <aside className="rsu-navigator" aria-label="Problems">
+        <aside className="rsu-navigator" aria-label={t.review.problemsAriaLabel}>
           <div className="rsu-navigator-head">
             <span>
               {problems.length === 0
-                ? 'No problems'
-                : `${problems.length} problem${problems.length === 1 ? '' : 's'}`}
+                ? t.review.noProblems
+                : formatPlural(t.review.problemCount, problems.length)}
             </span>
             <button
               type="button"
               className="rsu-navigator-collapse"
               aria-expanded="true"
-              aria-label="Hide problems"
-              title="Hide problems"
+              aria-label={t.review.hideProblems}
+              title={t.review.hideProblems}
               onClick={() => setNavigatorOpen(false)}
             >
               <ChevronRightIcon size={15} />
@@ -371,7 +378,7 @@ export function ReviewStep({
 
           <div className="rsu-navigator-list">
             {problems.length === 0 ? (
-              <div className="rsu-navigator-empty">Everything checks out.</div>
+              <div className="rsu-navigator-empty">{t.review.noProblemsDetail}</div>
             ) : (
               problems.map((problem, index) => (
                 <button
@@ -387,7 +394,10 @@ export function ReviewStep({
                   }}
                 >
                   <div className="rsu-navigator-item-where">
-                    Row {problem.rowNumber} · {problem.fieldLabel}
+                    {formatMessage(t.review.problemLocation, {
+                      row: problem.rowNumber,
+                      field: problem.fieldLabel,
+                    })}
                   </div>
                   <div className="rsu-navigator-item-message">{problem.message}</div>
                 </button>
@@ -400,13 +410,11 @@ export function ReviewStep({
       {pendingDelete && (
         <ConfirmDialog
           destructive
-          title={
-            pendingDelete.length === 1
-              ? 'Delete this row?'
-              : `Delete ${pendingDelete.length.toLocaleString()} rows?`
-          }
-          body="Deleted rows are not included in the import. This cannot be undone."
-          confirmLabel={pendingDelete.length === 1 ? 'Delete row' : 'Delete rows'}
+          title={formatPlural(t.review.deleteTitle, pendingDelete.length, {
+            count: pendingDelete.length.toLocaleString(),
+          })}
+          body={t.review.deleteBody}
+          confirmLabel={formatPlural(t.review.deleteConfirm, pendingDelete.length)}
           onConfirm={confirmDelete}
           onCancel={() => setPendingDelete(null)}
         />

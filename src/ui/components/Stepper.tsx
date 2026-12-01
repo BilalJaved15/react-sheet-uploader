@@ -1,14 +1,6 @@
+import { useTranslations } from '../../i18n/context';
 import type { StepId } from '../../types';
 import { CheckIcon } from './Icons';
-
-const STEP_LABELS: Record<StepId, string> = {
-  upload: 'Upload',
-  sheet: 'Sheet',
-  header: 'Header row',
-  match: 'Match columns',
-  matchValues: 'Match values',
-  review: 'Review',
-};
 
 interface StepperProps {
   steps: StepId[];
@@ -18,11 +10,12 @@ interface StepperProps {
 }
 
 export function Stepper({ steps, current, onNavigate }: StepperProps) {
+  const t = useTranslations();
   // 'confirm' sits past the end of the flow, so everything reads as complete.
   const currentIndex = current === 'confirm' ? steps.length : steps.indexOf(current as StepId);
 
   return (
-    <nav className="rsu-stepper" aria-label="Import progress">
+    <nav className="rsu-stepper" aria-label={t.stepper.ariaLabel}>
       {steps.map((step, index) => {
         const status =
           index < currentIndex ? 'complete' : index === currentIndex ? 'current' : 'incomplete';
@@ -40,7 +33,7 @@ export function Stepper({ steps, current, onNavigate }: StepperProps) {
             <span className="rsu-step-marker">
               {status === 'complete' ? <CheckIcon size={11} /> : index + 1}
             </span>
-            {STEP_LABELS[step]}
+            {t.stepper[step]}
           </button>
         );
       })}

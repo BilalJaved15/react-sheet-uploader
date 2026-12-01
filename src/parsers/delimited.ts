@@ -39,9 +39,9 @@ export function parseDelimited(text: string, options: DelimitedOptions = {}): st
   // returns the data, so only a total failure should stop the import.
   if (result.data.length === 0) {
     const first = result.errors[0];
-    throw new FileParseError(
-      first ? `Could not parse the file: ${first.message}` : 'The file appears to be empty.',
-    );
+    throw first
+      ? FileParseError.of('parseFailed', { detail: first.message })
+      : FileParseError.of('emptyFile');
   }
 
   const rows = result.data.map((row) =>

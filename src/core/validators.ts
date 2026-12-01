@@ -6,7 +6,8 @@
  * invalid in the presence of another row that shares it.
  */
 
-import type { NormalizedField } from './fieldTypes';
+import { DEFAULT_VALIDATION_MESSAGES, type NormalizedField, type ValidationMessages } from './fieldTypes';
+import { formatMessage } from '../i18n';
 import { hiddenKeysOf, isRecordEmpty, type InternalRecord } from './model';
 import type {
   InfoMessage,
@@ -25,6 +26,10 @@ function isEmpty(value: string | undefined): boolean {
 
 function cellText(record: InternalRecord, key: string): string {
   return record.cells[key]?.value ?? '';
+}
+
+function messagesOf(field: NormalizedField): ValidationMessages {
+  return field.messages ?? DEFAULT_VALIDATION_MESSAGES;
 }
 
 function message(validator: Validator, fallback: string): InfoMessage {
@@ -94,54 +99,59 @@ function conditionIsMet(
   }
 }
 
-function describeFields(fields: string[], fieldsByKey: Map<string, NormalizedField>): string {
-  return fields.map((key) => fieldsByKey.get(key)?.label ?? key).join(', ');
+function describeFields(
+  fields: string[],
+  fieldsByKey: Map<string, NormalizedField>,
+  separator: string,
+): string {
+  return fields.map((key) => fieldsByKey.get(key)?.label ?? key).join(separator);
 }
 
 function conditionDescription(
   validator: RequireWithValidator | RequireWithValuesValidator,
   fieldsByKey: Map<string, NormalizedField>,
+  m: ValidationMessages,
 ): string {
   if ('fields' in validator) {
-    const names = describeFields(validator.fields, fieldsByKey);
+    const fields = describeFields(validator.fields, fieldsByKey, m.listSeparator);
     switch (validator.validate) {
       case 'require_with':
-        return `Required when ${names} is present`;
+        return formatMessage(m.requireWith, { fields });
       case 'require_without':
-        return `Required when ${names} is missing`;
+        return formatMessage(m.requireWithout, { fields });
       case 'require_with_all':
-        return `Required when all of ${names} are present`;
+        return formatMessage(m.requireWithAll, { fields });
       case 'require_without_all':
-        return `Required when all of ${names} are missing`;
+        return formatMessage(m.requireWithoutAll, { fields });
       default:
-        return 'Required';
+        return m.requiredGeneric;
     }
   }
 
-  const names = describeFields(Object.keys(validator.fieldValues), fieldsByKey);
+  const fields = describeFields(Object.keys(validator.fieldValues), fieldsByKey, m.listSeparator);
   switch (validator.validate) {
     case 'require_with_values':
-      return `Required based on the value of ${names}`;
+      return formatMessage(m.requireWithValues, { fields });
     case 'require_with_all_values':
-      return `Required based on the values of ${names}`;
+      return formatMessage(m.requireWithAllValues, { fields });
     case 'require_without_values':
     case 'require_without_all_values':
-      return `Required when ${names} does not have the expected value`;
+      return formatMessage(m.requireWithoutValues, { fields });
     default:
-      return 'Required';
+      return m.requiredGeneric;
   }
 }
 
-function lengthMessage(validator: LengthValidator): string {
+function lengthMessage(validator: LengthValidator, m: ValidationMessages): string {
   const { min, max } = validator;
   if (min !== undefined && max !== undefined) {
     return min === max
-      ? `Must be exactly ${min} characters`
-      : `Must be between ${min} and ${max} characters`;
+      ? formatMessage(m.lengthExact, { min: String(min) })
+      : formatMessage(m.lengthBetween, { min: String(min), max: String(max) });
   }
-  if (min !== undefined) return `Must be at least ${min} characters`;
-  if (max !== undefined) return `Must be at most ${max} characters`;
-  return 'Invalid length';
+  if (min !== undefined) return formatMessage(m.lengthMin, { min: String(min) });
+  if (max !== undefined) return formatMessage(m.lengthMax, { max: String(max) });
+  return m.lengthInvalid;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -254,7 +264,7 @@ function applyRequired(
   field: NormalizedField,
   validator: Validator,
 ): void {
-  const msg = message(validator, `${field.label} is required`);
+  const msg = message(validator, formatMessage(messagesOf(field).required, { field: field.label }));
   for (const record of records) {
     if (isEmpty(cellText(record, field.key))) push(record, field.key, msg);
   }
@@ -275,7 +285,7 @@ function applyUnique(
     seen.set(key, (seen.get(key) ?? 0) + 1);
   }
 
-  const msg = message(validator, `${field.label} must be unique`);
+  const msg = message(validator, formatMessage(messagesOf(field).unique, { field: field.label }));
   for (const record of records) {
     const raw = cellText(record, field.key);
     if (isEmpty(raw)) continue;
@@ -300,7 +310,9 @@ function applyUniqueWith(records: InternalRecord[], group: UniqueGroup): void {
   }
 
   const labels = fields.map((f) => f.label).join(' + ');
-  const msg = message(validator, `${labels} must be unique together`);
+  const first = fields[0];
+  const m = first ? messagesOf(first) : DEFAULT_VALIDATION_MESSAGES;
+  const msg = message(validator, formatMessage(m.uniqueTogether, { fields: labels }));
 
   for (const record of records) {
     const composite = compositeOf(record);
@@ -320,9 +332,10 @@ function applyRegex(
   if (!regex) return;
 
   const shouldMatch = validator.validate === 'regex_match';
+  const m = messagesOf(field);
   const msg = message(
     validator,
-    shouldMatch ? `${field.label} is not in the expected format` : `${field.label} has a disallowed value`,
+    formatMessage(shouldMatch ? m.regexMatch : m.regexExclude, { field: field.label }),
   );
 
   for (const record of records) {
@@ -340,7 +353,7 @@ function applyConditionalRequired(
   validator: RequireWithValidator | RequireWithValuesValidator,
   fieldsByKey: Map<string, NormalizedField>,
 ): void {
-  const msg = message(validator, conditionDescription(validator, fieldsByKey));
+  const msg = message(validator, conditionDescription(validator, fieldsByKey, messagesOf(field)));
 
   for (const record of records) {
     if (!isEmpty(cellText(record, field.key))) continue;
@@ -353,7 +366,7 @@ function applyLength(
   field: NormalizedField,
   validator: LengthValidator,
 ): void {
-  const msg = message(validator, lengthMessage(validator));
+  const msg = message(validator, lengthMessage(validator, messagesOf(field)));
 
   for (const record of records) {
     const raw = cellText(record, field.key);
@@ -373,7 +386,7 @@ function applyAlphabetical(
   field: NormalizedField,
   validator: Validator,
 ): void {
-  const msg = message(validator, `${field.label} must contain only letters`);
+  const msg = message(validator, formatMessage(messagesOf(field).alphabetical, { field: field.label }));
 
   for (const record of records) {
     const raw = cellText(record, field.key);

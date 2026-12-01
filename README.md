@@ -44,6 +44,7 @@ import 'react-sheet-uploader/styles.css';
 - [Hooks](#hooks)
 - [Results](#results)
 - [Styling](#styling)
+- [Languages](#languages)
 - [Custom file formats](#custom-file-formats)
 - [The import flow](#the-import-flow)
 - [Headless use](#headless-use)
@@ -67,6 +68,8 @@ import 'react-sheet-uploader/styles.css';
 - **Export from the review step** — download the grid as it stands as CSV, TSV or JSON.
 - **Manual entry** — start from an empty grid instead of a file.
 - **Theming** via `styleOverrides`, driven entirely by CSS custom properties.
+- **Languages** — English, German, Spanish, Italian, Dutch and Japanese built in; override any
+  string with the `translations` prop.
 
 ---
 
@@ -100,7 +103,7 @@ accepted so your existing config keeps compiling; they simply do nothing:
 | AI "Transform data" | available | not implemented |
 | Saved schemas / Schema Studio | available | not applicable |
 | Session resume | available | not applicable |
-| Locales | 35+ | English only |
+| Locales | 35+ | 6 built in (`en`, `de`, `es`, `it`, `nl`, `ja`), every string overridable |
 | `phone-number` | full libphonenumber validation | E.164 normalisation with a country calling-code table; length-checked, not carrier-checked |
 
 ---
@@ -225,7 +228,7 @@ settings={{
   matchValuesStep: { helpText, maxMappableSelectValues },
   reviewStep:      { helpText, processingText, allowAddingRows, allowRemovingRows,
                      enableNavigatingErrors, highlightAutoFixes,
-                     enableExport, exportFilename },
+                     enableExport, exportFilename, locale },
 }}
 ```
 
@@ -480,6 +483,61 @@ way. If you would rather skip `styleOverrides`, set the `--rsu-*` variables your
 
 ---
 
+## Languages
+
+Every piece of interface text — buttons, step names, hints, banners, dialogs, aria-labels and the
+validation messages shown in cells — comes from a dictionary. English is the default; German,
+Spanish, Italian, Dutch and Japanese are built in.
+
+| Prop | Type | Default | |
+|---|---|---|---|
+| `locale` | `string` | `settings.reviewStep.locale`, else `'en'` | A BCP 47 tag. Matched on the language subtag, so `ja`, `ja-JP` and `ja_JP` all pick Japanese; a language without a dictionary falls back to English. |
+| `translations` | `DeepPartial<Translations>` | — | Overrides for any string, laid over the dictionary `locale` chose. Partial at any depth. |
+
+```jsx
+<SheetUploader
+  fields={fields}
+  locale={i18n.language}            // e.g. 'ja-JP'
+  translations={{
+    modal: { defaultTitle: 'Import assets' },
+    upload: { manualEntry: 'Type the rows in instead' },
+    review: { deleteTitle: { one: 'Remove this asset?', other: 'Remove {count} assets?' } },
+  }}
+/>
+```
+
+Strings take `{name}` placeholders. Anything that varies with a count is a `{ one, other }` pair,
+picked by whether the count is exactly 1. The type of every key, with a comment on which
+placeholders it receives, is the exported `Translations`:
+
+```ts
+import {
+  defaultTranslations,   // the English strings
+  builtInTranslations,   // { en, de, es, it, nl, ja }
+  resolveTranslations,   // (locale?, overrides?) => Translations
+  type Translations,
+} from 'react-sheet-uploader';
+
+// Add a language of your own by starting from one that ships:
+const fr: Translations = { ...defaultTranslations, common: { ...defaultTranslations.common, cancel: 'Annuler' } };
+<SheetUploader fields={fields} translations={fr} />;
+```
+
+`locale` only changes the interface. How ambiguous dates such as `05/01/2024` are read is still set
+per field, by the `locale` and `dayFirst` options of the `date`, `datetime` and `time` types.
+
+Some text is not the package's to translate and stays as given: your field labels, select options,
+`helpText`, `settings.title`, messages from your hooks and `beforeFinish`, and the reasons an
+`aiMatch` function returns. Low-level parser details appended to a few file errors (for instance
+the JSON engine's own syntax message) come from the browser or the parsing library and are left as
+they are. `onError` always receives the original English `Error`; errors raised by the package
+carry a `code` (see `FileParseError`) so you can localize them yourself.
+
+For headless use, `normalizeField(field, isCustom, validationMessagesFrom(translations))` makes
+`coerceValue` and `validateRecords` speak that language too.
+
+---
+
 ## Custom file formats
 
 ```jsx
@@ -573,8 +631,8 @@ API.
 ## Browser support and bundle size
 
 Modern evergreen browsers. The published bundles are minified, with source maps alongside so you
-can still step through readable code. The main chunk is roughly 45 kB gzipped; the spreadsheet
-reader is a separate ~18 kB chunk, loaded on demand the first time someone uploads an XLSX file.
+can still step through readable code. The main chunk is roughly 68 kB gzipped, about 15 kB of
+which is the six built-in language dictionaries; the spreadsheet reader is a separate ~18 kB chunk, loaded on demand the first time someone uploads an XLSX file.
 The stylesheet is ~5 kB gzipped.
 
 Runtime dependencies are just `papaparse` and `read-excel-file`. React 17, 18 and 19 are supported

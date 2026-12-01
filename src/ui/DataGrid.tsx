@@ -9,6 +9,8 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { NormalizedField } from '../core/fieldTypes';
 import { cellMessages, cellSeverity, type InternalRecord } from '../core/model';
+import { formatMessage, formatPlural } from '../i18n';
+import { useTranslations } from '../i18n/context';
 import type { InfoMessage } from '../types';
 import { ChevronDownIcon, TrashIcon } from './components/Icons';
 import { SelectPopover } from './components/SelectPopover';
@@ -178,8 +180,9 @@ export function DataGrid({
   columnFilter,
   onColumnFilterChange,
   focusTarget,
-  emptyMessage = 'No rows to review.',
+  emptyMessage,
 }: DataGridProps) {
+  const t = useTranslations();
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(480);
@@ -1179,7 +1182,7 @@ export function DataGrid({
     return (
       <div className="rsu-grid">
         <div className="rsu-grid-empty">
-          <strong>{emptyMessage}</strong>
+          <strong>{emptyMessage ?? t.review.empty}</strong>
         </div>
       </div>
     );
@@ -1224,7 +1227,7 @@ export function DataGrid({
                 type="checkbox"
                 className="rsu-checkbox"
                 checked={allSelected}
-                aria-label={allSelected ? 'Deselect all rows' : 'Select all rows'}
+                aria-label={allSelected ? t.grid.deselectAllRows : t.grid.selectAllRows}
                 onChange={toggleAll}
               />
             </div>
@@ -1252,8 +1255,8 @@ export function DataGrid({
                         aria-pressed={filtered}
                         title={
                           filtered
-                            ? `Showing only rows with errors in ${field.label}. Click to clear.`
-                            : `Show only the ${errors} row${errors === 1 ? '' : 's'} with errors in ${field.label}`
+                            ? formatMessage(t.grid.columnFilterActive, { field: field.label })
+                            : formatPlural(t.grid.columnFilter, errors, { field: field.label })
                         }
                         onClick={() => onColumnFilterChange(filtered ? null : field.key)}
                       >
@@ -1262,7 +1265,9 @@ export function DataGrid({
                     )}
                   </div>
                   <span className="rsu-grid-head-type">
-                    {field.typeName === 'string' ? '' : field.typeName}
+                    {field.typeName === 'string'
+                      ? ''
+                      : (t.grid.typeNames[field.typeName] ?? field.typeName)}
                   </span>
                 </div>
               );
@@ -1291,7 +1296,7 @@ export function DataGrid({
                       type="checkbox"
                       className="rsu-checkbox"
                       checked={isSelected}
-                      aria-label={`Select row ${rowIndex + 1}`}
+                      aria-label={formatMessage(t.grid.selectRow, { row: rowIndex + 1 })}
                       onClick={(event) => {
                         event.stopPropagation();
                         toggleRow(record.id, rowIndex, event.shiftKey);
@@ -1303,8 +1308,8 @@ export function DataGrid({
                     <button
                       type="button"
                       className="rsu-grid-rownum"
-                      title="Select this row"
-                      aria-label={`Select row ${rowIndex + 1}`}
+                      title={t.grid.selectThisRow}
+                      aria-label={formatMessage(t.grid.selectRow, { row: rowIndex + 1 })}
                       onClick={(event) => selectRow(record.id, rowIndex, event)}
                     >
                       {showSourceRowNumbers ? (record.sourceRow ?? '–') : rowIndex + 1}
@@ -1313,7 +1318,7 @@ export function DataGrid({
                       <button
                         type="button"
                         className="rsu-grid-delete"
-                        aria-label={`Delete row ${rowIndex + 1}`}
+                        aria-label={formatMessage(t.grid.deleteRow, { row: rowIndex + 1 })}
                         onClick={() => onRequestDelete([record.id])}
                       >
                         <TrashIcon size={13} />
@@ -1486,10 +1491,10 @@ export function DataGrid({
             <div key={index} className="rsu-tooltip-item">
               <span className={`rsu-tooltip-level rsu-tooltip-level--${message.level ?? 'error'}`}>
                 {(message.level ?? 'error') === 'error'
-                  ? 'Error'
+                  ? t.grid.levelError
                   : message.level === 'warning'
-                    ? 'Warning'
-                    : 'Info'}
+                    ? t.grid.levelWarning
+                    : t.grid.levelInfo}
               </span>{' '}
               {message.message}
             </div>

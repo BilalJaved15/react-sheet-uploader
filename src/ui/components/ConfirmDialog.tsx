@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useTranslations } from '../../i18n/context';
 import { Button } from './Button';
 import { AlertIcon } from './Icons';
 
@@ -16,12 +17,13 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({
   title,
   body,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   destructive = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const t = useTranslations();
   const confirmRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -66,7 +68,7 @@ export function ConfirmDialog({
 
         <div className="rsu-confirm-dialog-actions">
           <Button variant="secondary" onClick={onCancel}>
-            {cancelLabel}
+            {cancelLabel ?? t.common.cancel}
           </Button>
           <button
             ref={confirmRef}
@@ -74,7 +76,7 @@ export function ConfirmDialog({
             className={`rsu-btn ${destructive ? 'rsu-btn--danger' : 'rsu-btn--primary'}`}
             onClick={onConfirm}
           >
-            {confirmLabel}
+            {confirmLabel ?? t.common.confirm}
           </button>
         </div>
       </div>
